@@ -1,0 +1,8 @@
+# ESP32-S3 N8R8. "model" must keep that name and size: ESP-SR loads its speech
+# models from it (tools/flash_models.py writes them). "spiffs" is the LittleFS
+# volume for the voice bank and what the robot learns.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+factory,  app,  factory, 0x10000,  0x2F0000
+spiffs,   data, spiffs,  0x300000, 0x120000
+model,    data, spiffs,  0x420000, 0x3E0000

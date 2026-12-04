@@ -45,7 +45,7 @@ foot for long periods, the ankles are the first thing to upgrade.
 
 | Component | Position (mm) | Mass | What it does |
 |---|---|---|---|
-| **ESP32-S3 dev board** | X ±27.5, Y 10.4–23.4, Z 51–79 | 10 g | The brain on the robot. Runs the servo loop, reads the IMU, streams audio, talks to the LLM over Wi-Fi. Mounted on the protoboard, facing into the body. |
+| **ESP32-S3 dev board** | X ±27.5, Y 10.4–23.4, Z 51–79 | 10 g | The whole brain. Core 1: servo loop, balance, falls, touch, and choosing and learning responses. Core 0: speech recognition, music and laughter detection, taught words, and the voice. No Wi-Fi needed. |
 | **Protoboard + wiring** | X ±30, Y 23.4–25, Z 46.9–84.9 | 20 g | 60 × 38 mm board on four M3 standoffs off the spine wall. Carries the ESP32, the I²S amplifier, the servo power rail and the fuse. |
 | **Battery holder + 2× 18650** | X ±38.5, Y −26.5–14.5, Z 24–45 | 110 g | 7.4 V pack, right at the back and as low as it will go. **This is 19 % of the robot's entire mass and the single biggest thing keeping it upright** — moving it up or forward would cost you stability directly. |
 | **Buck converter** | X ±15, Y 18–28, Z 24–46 | 15 g | 7.4 V → 6 V for the servo rail, sat on the tray in front of the battery. Servos are the only thing that needs 6 V; the ESP32 takes its own 5 V/3.3 V. |

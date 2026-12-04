@@ -24,3 +24,12 @@ CAD/renders/walk/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# ---- Runtime state written by brain/run.py ----
+brain/state/
+brain/voices/
+
+# ---- Generated voice bank (tools/build_voice.py) ----
+firmware/penguin/data/voice/
+
+CAD/xray_render/mesh/

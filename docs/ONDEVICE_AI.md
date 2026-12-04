@@ -1,136 +1,135 @@
-# The AI, and what runs where
+# The AI, all of it on the robot
 
-You asked for an LLM on the ESP32 that learns over time. Here is the honest
-version of that, what it can and cannot do, and what I built.
+Everything Pingu hears, says and learns runs on its ESP32-S3. There is no PC,
+no Wi-Fi and no cloud at runtime. A computer is only used to build things once,
+the same way it is used to compile and flash the firmware: the voice lines are
+synthesised in advance and the speech models are copied into flash.
 
-## The constraint, stated plainly
+## What that buys, and what it costs
 
-| Board | RAM | Can it run a transformer? |
+| | On the robot | Not possible on an ESP32-S3 |
 |---|---|---|
-| ESP32 (classic) | 520 KB SRAM | **No.** Not even close. |
-| ESP32-S3 + 8 MB PSRAM | 8 MB | A ~15M-parameter model at **1–3 tokens/second** |
-| Your laptop / a server | GBs | Yes, properly |
+| Hearing | "Pingu, <command>" for 83 phrases across 28 commands (ESP-SR MultiNet, up to 200 phrases); words you teach it by voice | Understanding arbitrary sentences |
+| Speaking | 53 prerecorded lines, plus generated penguin calls that are different every time | Saying a sentence nobody wrote in advance |
+| Learning | Which response each command should get; which dance suits the room; what a taught word means. All from laughs, pats and repeats | Learning new facts or new sentences |
+| Music | Hears it, finds the tempo, starts the dance on a beat | |
+| Touch | Pats and tickles through the IMU | |
 
-A 15M-parameter TinyStories-class model on an S3 is a real thing — it is also, to
-be blunt, not very bright, and at 2 tok/s a one-sentence reply takes ten seconds.
-It is a party trick, not a conversation.
+The honest gap is open conversation. A language model good enough to chat is
+around a billion parameters; the S3 has 8 MB of PSRAM. The way to get chat
+without a PC is a small Linux board inside the body (a Pi 5 runs a 1B model at
+around 10 to 12 tokens a second), at the cost of CAD rework, ~45 g and ~5 W. That
+is a possible version 2, not this one.
 
-But "an LLM on the robot" was a means, not the end. The end was: **the penguin
-learns how to react to the people around it, and it keeps working when the
-Wi-Fi is down.** That is an associative-memory problem, and associative memory
-fits in flash with room to spare.
-
-## Three tiers
+## How it fits together
 
 ```
-   tier 3   cloud LLM (Claude)          real conversation, and the TEACHER
-      |                                  ~600 ms to first word
-      |  every reply becomes a candidate association
-      v
-   tier 1   associative memory           on the robot, offline, instant
-            384 assoc. (224 on classic)  86% of what a regular owner says
-      |
-      |  nothing matched, and no network?
-      v
-   tier 2   tiny character LM (optional) offline babble so it is never mute
-            ESP32-S3 + PSRAM only        ~2 tok/s, deliberately short lines
+ core 0                                   core 1
+ ------                                   ------
+ INMP441 mic (I2S, 16 kHz)                main loop, 100 Hz
+   |                                        servos, balance, falls, pats
+   +--> ESP-SR MultiNet  -- "pingu dance" -->   |
+   |                                          brain: pick a response with the
+   +--> analysis task                         learner, perform it, open a
+         music + tempo   -- start/stop ---->  reaction window when the speech
+         utterances                           ends, score what happens next
+           laughter      -- laugh --------->    |
+           taught words  -- word 3 -------->    |
+                                                v
+ voice task <-------------------- line / squawk request
+   ADPCM lines from flash, squawk synth
+   MAX98357A speaker, beak follows the sound
 ```
 
-### Tier 1 — the part that actually learns
+The robot never waits on any of it to stay upright: listening and speaking run
+on the other core and talk to the control loop through queues.
 
-Every phrase the robot hears becomes a sparse fingerprint: word unigrams and
-bigrams hashed into 1024 bits, three bits per gram. Matching is Jaccard over the
-set bits — on an MCU that is a 128-byte AND and a popcount per candidate, so
-scanning the whole store costs well under a millisecond.
+### The name is the wake word
 
-Capacity is **384 associations on an ESP32-S3 and 224 on a classic ESP32**. The
-store is a fixed-size array and `sizeof(Assoc)` is 304 bytes, so 384 slots is
-114 KB — about 70% of the firmware's RAM. That fits the S3's DRAM at 50.9%, but
-overflows a classic ESP32's `dram0_0_seg` by 42,688 bytes, so the classic build
-gets fewer slots. Both are far above the 73 associations a full simulated run
-ever produced, and the blob format does not record capacity: a 384-item file
-written on an S3 loads its first 224 on a classic without corruption.
+Every phrase is listened for as "pingu <phrase>", and the recogniser is kept in
+command mode permanently. So the robot answers to its name with no separate
+wake word model. ESP-SR's free English wake words are things like "Hi ESP" and
+"Alexa"; a custom "Hey Pingu" WakeNet is an Espressif paid service, and a
+microWakeWord model would need training. "Hi ESP" still works as a backup.
 
-Each association holds the phrase, what to say, which emote to play, a strength,
-and a timestamp. Strength goes **up** when the response lands and **down** when it
-does not, and decays with a 21-day half-life so things the owner stopped saying
-fade out.
+While the penguin is talking, the mic feed is replaced with silence, so it never
+hears "Pingu" in its own lines and answers itself.
 
-How it knows a response landed, using only the sensors it has:
+## The learning
 
-| Signal | Source | Weight |
-|---|---|---|
-| Laughter | microphone | +0.8 |
-| A pat on the head | IMU spike while stationary | +0.4 |
-| They kept talking within 6 s | conversation timing | +0.3 |
-| They walked away | no further audio | −0.3 |
-| They repeated themselves | near-duplicate phrase within 10 s | −0.6 |
+### Responses: a bandit per command
 
-An association only answers offline once its strength reaches 2.0 — so the robot
-has to have seen a response work more than once before it starts trusting itself.
+Each command has several genuinely different responses (a line, a squawk, a
+trick, a deadpan; see `firmware/intents.py`). The robot does not know which this
+household will like. `pingu::Learner` is a Thompson-sampling bandit per command:
 
-**Measured**, on a simulated 28-day household including speech-recogniser noise
-and deliberately confusable phrase pairs ("do a dance" vs "do a trick", "goodnight"
-vs "night"):
+- for each response it keeps a running average reward and how much evidence
+  there is for it;
+- to choose, it draws a plausible value for each from what it knows and plays
+  the best draw. Little evidence means wide draws, so untried responses still
+  get tried; lots of good evidence means it mostly plays the favourite;
+- the count is capped at 6, so the average follows the last ~6 tries and a
+  change in taste can overturn an old favourite;
+- it will not repeat the same response twice in a row on a near tie.
 
-```
-  day  0   offline   0%
-  day  8   offline  50%   precision 100%
-  day 16   offline  64%   precision 100%
-  day 24   offline  86%   precision 100%
-  with ASR noise + confusables:  39-46% offline, 95% precision
-```
+### Rewards: what happens after it speaks
 
-The threshold sweep is the interesting part, because it shows the knob is real:
+`pingu::ReactionWindow` opens when the reply has **finished playing** (a laugh at
+the punchline counts; a laugh at its own squawk halfway through does not) and
+stays open 8 s:
 
-| match threshold | coverage | precision |
-|---|---|---|
-| 0.22 | 46 % | 85 % |
-| 0.34 (default) | 46 % | 94 % |
-| 0.48 | 39 % | 98 % |
+| Signal | Reward | Sensed by |
+|---|--:|---|
+| Laughter | +0.8 | mic: rhythmic bursts at 4 to 7 per second |
+| Pat on the head | +0.4 | IMU jolt while standing still |
+| Carrying on talking (another command within 6 s) | +0.3 | recogniser |
+| Asking for the same thing again within 10 s | -0.6 | recogniser |
+| Nothing | 0 | |
 
-Loose means it answers more and is wrong more. 0.34–0.40 is the knee.
+Silence is scored as a neutral 0, not a penalty: it is usually contentment. But
+it still counts as a try, which is what lets the responses that do get laughs
+pull ahead.
 
-### Tier 2 — the optional tiny LM
+### Words: teach it by voice
 
-If you fit an **ESP32-S3 with 8 MB PSRAM** (it is a drop-in BOM change and about
-the same price), a llama2.c-style 15M model in int8 fits in PSRAM and runs at
-1–3 tok/s. Its job is narrow: when nothing matches and there is no network, emit
-one short line so the penguin is never mute. It is not the conversational brain
-and should not be asked to be.
+Say "Pingu, learn a new word", then the word three times. `pingu::WordBank`
+stores the three takes as MFCC sequences (13 coefficients every 16 ms, int8,
+about 4 KB per word, 16 words maximum) and later recognises the word by dynamic
+time warping against them. The threshold is relative to how much your own three
+takes differed, so a word you say consistently gets a tight match.
 
-**This is a recommendation, not something I have built** — it needs the S3 board in
-hand to tune. Flagged for your decision.
+A taught word starts out meaning nothing. Its options are the robot's whole
+repertoire (every trick, dance and turn), and the same reactions teach it which
+one you meant. Say "Pingu, forget your words" to clear them.
 
-### Tier 3 — the cloud LLM
+### What persists
 
-`claude-opus-5-5` by default, `claude-haiku-5-5` if you would rather have snap
-responses than better comic timing (`PENGUIN_MODEL` env var).
+`/learner.bin` (about 1.5 KB) and `/words.bin` (about 4 KB per word) on the
+LittleFS partition, written at most once a minute. If `intents.py` changes the
+commands or responses, the stored learner no longer matches and the robot
+starts that part fresh rather than crediting the wrong responses.
 
-The model never commands joint angles. It picks a named behaviour from a fixed
-vocabulary and the robot plays the version that was tuned and interference-checked
-in simulation. That is deliberate: it means the model cannot invent a pose the
-mechanism cannot reach, and a behaviour only has to be proved safe once.
+## Measured, and how
 
-Latency trick worth knowing: the reply and the movement come back in **one
-streamed tool call**, and the speech starts from the partial JSON rather than
-waiting for the model to finish. The `say` field is first in the schema, so it
-streams first, and the penguin is usually talking a second before the model has
-finished deciding what trick to do.
+All on a PC, in `firmware/test_host/` (`./run_all.sh` runs everything):
 
-## What runs where, and why
+- **The robot's code against the Python reference**, on the same synthetic audio:
+  music start/stop and tempo, utterance boundaries, laughter scores and beak
+  motion match exactly; the voice files decode bit-identically.
+- **Learning, simulated household** (20 commands, hidden favourites, 5 households
+  averaged): picks the favourite 65% of the time by week 5 against 24% by chance;
+  after the household's taste changes, 34% by week 3. With about 5 tries per
+  command per week, that recovery is limited by data, not by the algorithm.
+- **Word teaching, synthetic words**: 81% of new takes recognised, 0 heard as the
+  wrong word, 0 of 60 untaught words accepted.
+- **Music** (Python sweep, same algorithm): 33 of 36 tempos from 85 to 172 bpm
+  found within 3 bpm in ~4.5 s; no false starts in 14 minutes of synthetic
+  speech and laughter. One tempo, 165 bpm, reads as 110 or is missed.
+- **The firmware's own `main.cpp`**, compiled on a PC with fake hardware: 18
+  scenarios from command to reward to flash, including teaching, music and pats.
 
-| | On the ESP32 | On the host |
-|---|---|---|
-| Servo loop, 100 Hz | ✓ | |
-| Balance PD | ✓ | |
-| Fall detection and recovery | ✓ | |
-| Learned associations | ✓ | |
-| Wake word | ✓ | |
-| Speech → text | | ✓ |
-| LLM | | ✓ |
-| Text → speech | | ✓ |
-
-The split is the point: **if this process dies, the penguin still stands up,
-balances, and gets itself off the floor.** It just stops talking. Nothing that has
-to happen in milliseconds depends on the network.
+What has **not** been tested: any of it on the real board, with a real mic, in
+a real room. The firmware type-checks against the Arduino-ESP32 3.x and ESP-SR
+signatures but has not been compiled with the ESP32 toolchain. Synthetic speech,
+laughter and words have the properties the detectors key on, but real ones will
+need the thresholds checking.

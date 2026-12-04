@@ -14,7 +14,7 @@ dimension is a spreadsheet edit (`CAD/penguin_params.xlsx`) and a rebuild.
 
 | # | Part | Spec the CAD assumes | Qty | Notes |
 |---|---|---|---|---|
-| 1 | **ESP32-S3 DevKitC-1 (N8R8)** | 52 × 26 mm board, 8 MB PSRAM | 1 | **S3 with PSRAM, not a classic ESP32** — the PSRAM is what makes the optional on-device LM possible. Pin-compatible for everything else. |
+| 1 | **ESP32-S3 DevKitC-1 (N8R8)** | 52 × 26 mm board, 8 MB PSRAM | 1 | **Must be an S3 with PSRAM.** Speech recognition, the voice and all the learning run on it, and ESP-SR does not run on a classic ESP32. An **N16R8** (16 MB flash) costs about the same and leaves 8 MB for voice lines instead of 1.1 MB. |
 | 2 | **MG90S metal-gear servo** | 22.8 × 12.2 × 22.7 mm, 2.2 kg·cm @6 V, **180° travel** (verify) | **7** | Buy 9. One part number for every joint. See the torque and travel notes below. |
 | 3 | **18650 cells** | 65 × 18 mm | 2 | Protected cells. ~3000 mAh gives roughly 2 h of active play. |
 | 4 | **2× 18650 holder** | 77 × 41 × 21 mm (verify) | 1 | Sits at the very back, low — it is 19 % of the robot's mass and most of its stability. |

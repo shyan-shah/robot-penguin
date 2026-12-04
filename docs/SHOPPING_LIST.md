@@ -110,7 +110,7 @@ kept here.
 
 | You have | Verdict | Why |
 |---|---|---|
-| **Classic ESP32 DevKitC** (spare) | ✅ **Use it** — verified | `pio run -e esp32dev` compiles clean: **RAM 36.2%, Flash 44.0%.** The pin map switches automatically on the build target. Two things had to change to get there, both now in the repo: the learning store drops to 224 slots (it overflowed DRAM by 42,688 bytes at 384), and the partition table becomes `huge_app.csv` (the stock 1.31 MB app partition could not hold a 1.35 MB binary). You only need the S3 if you later build the on-device LM. **Saves £12–19.** |
+| **Classic ESP32 DevKitC** (spare) | ❌ **No longer usable** (changed 4 Dec 2026) | It ran the earlier firmware, where a PC did the listening and talking. Now the robot does all of that itself, and ESP-SR speech recognition only runs on an ESP32-S3 with PSRAM. Buy the S3 (an N16R8 if you can, for voice space). **Adds £12–19** to the totals below that assume the spare. |
 | **1S 2000 mAh LiPo + TP4056** | ❌ Not usable | 1S is 3.7 V and the servo rail needs 6 V, so you would need a boost, not the specified buck. 18 W from 3.7 V is a 5.5 A draw — 2.75C on a 2000 mAh cell, with heavy sag. Energy is 7.4 Wh against 22 Wh for 2× 18650, so ~40 min not 2 h. And MG90S torque at 4 V falls to ~1.8 kg·cm, putting the ankle at 82% of stall instead of 67%. The TP4056 is a **1S** charger and cannot charge a 2S pack either. |
 | **Slide switches** | ❌ Order the rocker | ⚠ **Safety.** This switch breaks battery positive carrying 3 A+. Small multipack slide switches are typically rated 0.3–0.5 A. It is also the wrong shape for the 19 × 13 cutout. £1–2 is not worth a lithium fire. |
 | **Prototype PCBs** (multipack) | ✅ Probably — check size | You need one at least **60 × 38 mm** after trimming. A 70 × 90 works; a 40 × 60 or 50 × 70 does not. |
@@ -128,8 +128,9 @@ check what arrives before ordering those separately.
 
 ### The order, as a basket
 
-Fifteen lines. This is the whole thing, assuming a spare classic ESP32 and a
-stocked fastener drawer.
+Fifteen lines. This is the whole thing, assuming a stocked fastener drawer.
+**It was written assuming a spare classic ESP32, which the current firmware cannot
+use: add the ESP32-S3 (£12–19).**
 
 | Part | Qty | Budget | UK stock |
 |---|--:|--:|--:|
@@ -268,7 +269,7 @@ Paint them instead.
 
 | Scenario | Total |
 |---|--:|
-| **Spare classic ESP32 + a stocked parts drawer** (§0) — the realistic case | **~£70** |
+| **Spare classic ESP32 + a stocked parts drawer** (§0). *Outdated: the classic can no longer be used, add £12–19 for the S3* | **~£70** → **~£85** |
 | …the same, buying UK stock rather than AliExpress | **~£109** |
 | **You have all the generic stock** (§0) — only the penguin-specific parts | **~£75–95** |
 | **Cheapest** — AliExpress throughout, uni filament at 4p/g, own tools | **~£105** |

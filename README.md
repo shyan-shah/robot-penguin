@@ -1,8 +1,8 @@
 # Robot penguin
 
 **Status: designed and simulated, not built.** Everything below comes from CAD,
-a physics simulation or code that runs on a PC. None of it has run on a real
-robot.
+a physics simulation or code tested on a PC. None of it has run on a real
+robot yet.
 
 <p align="center">
   <img src="CAD/renders/studio_white/hero_3q.png" width="420" alt="The penguin, three-quarter view">
@@ -10,13 +10,19 @@ robot.
 
 ## What it is
 
-A 23 cm 3D-printed desk penguin. In simulation it waddles, plays 27 gestures
-and does 3 beat-locked dances. On the host PC it holds a conversation through an
-LLM and generates beak timing for each reply. A small learned memory answers
-familiar phrases without the internet; it is tested on its own in a simulated
-household and is not yet attached to the conversation loop (PLANNED).
-You talk to it by typing for now. Listening and speaking aloud, and dancing to
-music it hears, are PLANNED (see [Where it stands](#where-it-stands)).
+A 23 cm 3D-printed desk penguin that does everything on its own ESP32-S3: no
+PC, no Wi-Fi, no cloud. Say "Pingu, tell me a joke" and it answers with a line,
+a squawk or a trick. In simulation it waddles, plays 27 gestures and does 3
+beat-locked dances; when it hears music it finds the tempo and starts dancing on
+the beat.
+
+It learns from the people around it, on the robot. Every command has several
+ways to answer, and a laugh, a pat on the head or carrying on the conversation
+makes that answer more likely next time, while asking again makes it less likely.
+You can teach it new words by saying them three times, and your reactions teach
+it what they mean. What it cannot do is open conversation: that needs a language
+model far bigger than a microcontroller holds (see
+[docs/ONDEVICE_AI.md](docs/ONDEVICE_AI.md)).
 
 Seven servos, an ESP32-S3, and a 580 g shell that was designed, simulated and
 tuned as one thing. The simulation is built from the CAD, and the firmware's
@@ -56,7 +62,7 @@ for the hardware design and docs.
 | **[docs/BOM.md](docs/BOM.md)** | What to order, with the dimension the CAD assumes. |
 | **[docs/SHOPPING_LIST.md](docs/SHOPPING_LIST.md)** | The same thing as a one-page buying list, in order, with the hard dimensions flagged. |
 | **[docs/ASSEMBLY.md](docs/ASSEMBLY.md)** | Build order, because several things become unreachable once something else is in. |
-| **[docs/ONDEVICE_AI.md](docs/ONDEVICE_AI.md)** | The three-tier AI, and the honest answer about an LLM on an ESP32. |
+| **[docs/ONDEVICE_AI.md](docs/ONDEVICE_AI.md)** | Hearing, voice and learning, all on the robot: how it works and what was measured. |
 | **[docs/SELF_RIGHTING.md](docs/SELF_RIGHTING.md)** | Why it cannot get up off the floor, with the full dataset. |
 | **[CAD/REPORT.md](CAD/REPORT.md)** | The CAD model: parts, masses, interference, parameters. |
 
@@ -84,10 +90,17 @@ the body shells at 106 × 115 mm, so a 180 mm bed is plenty.
 CAD/          Inventor model, parameter spreadsheet, STL/STEP exports, renders
 sim/          PyBullet simulation, controllers, and the searches that tuned them
 matlab/       Simscape Multibody cross-check and the closed-form stability map
-brain/        Host-side: the LLM, the learned memory, beat detection, beak sync
-firmware/     ESP32-S3 firmware + the generator that writes its motion tables
+firmware/     everything that runs on the robot
+  penguin/      ESP32-S3 firmware: src/ (hardware, brain), lib/pingu/ (listening,
+                learning and voice, plain C++ that also builds on a PC)
+  intents.py    every command, its phrases and its possible responses
+  test_host/    the robot's code tested on a PC: learning, words, the real
+                main.cpp on fake hardware, and parity with the Python reference
+brain/        Python reference for the listeners, and an optional PC companion
+              (the earlier design, where a PC did the talking through an LLM)
 docs/         The documents above
-tools/        check_parity.py: proves host and firmware agree bit for bit
+tools/        build_voice.py (voice bank), flash_models.py (speech models),
+              check_parity.py, synth_audio.py (test audio)
 ```
 
 ## Why
@@ -135,30 +148,29 @@ python terrain_test.py       # walk it on hard floor and three carpets
 python gait_refine.py        # re-tune the gait
 ```
 
-**The brain** (needs `ANTHROPIC_API_KEY` in your environment)
+**The robot** (needs [PlatformIO](https://platformio.org/) and an ESP32-S3 with
+PSRAM). From `firmware/penguin/`, once:
 
 ```bash
-cd brain
-pip install anthropic websockets numpy
-python run.py                # type at it; /startled /tickled /music for events
+python ../intents.py                   # commands and responses -> include/intents.h
+python ../export_motions.py            # motions from the simulation -> include/motions.h
+python ../../tools/build_voice.py      # voice lines (pip install piper-tts numpy)
+pio run -t upload                      # firmware
+pio run -t uploadfs                    # voice bank
+python ../../tools/flash_models.py     # speech recognition models (pip install esptool)
 ```
 
-**Firmware** (needs [PlatformIO](https://platformio.org/))
-
-```bash
-cd firmware
-python export_motions.py     # regenerate motion tables from the simulation
-cd penguin && pio run -t upload
-```
-
-Set your Wi-Fi credentials in `firmware/penguin/src/main.cpp` first. They are
-`CHANGE_ME` placeholders.
+Then talk to it: "Pingu, hello", "Pingu, dance", "Pingu, learn a new word".
+All 83 phrases are in `firmware/intents.py`. Wiring is in
+[docs/ASSEMBLY.md](docs/ASSEMBLY.md).
 
 **Checks**
 
 ```bash
 python tools/check_parity.py             # host and firmware fingerprints agree
-cd brain && python test_learning.py      # does it actually learn
+cd brain && python test_learning.py      # does the memory learn, in a simulated household
+firmware/test_host/run_all.sh            # the robot's code on a PC: learning, words,
+                                         # main.cpp on fake hardware, C++ vs Python
 ```
 
 ---
@@ -177,12 +189,12 @@ four-week household) it answers **55% of what a regular owner says offline at
 **Verified in CAD:** 29 occurrences, 54 constraints, 579.7 g, zero interference
 across every pair; all 14 STLs watertight and within 0.37% of the CAD volume.
 
-**Firmware:** compiles clean for **both** supported boards: ESP32-S3
-(RAM 50.9%, Flash 40.2%) and a classic ESP32 DevKitC (RAM 36.2%, Flash 44.0%).
-The S3 is what the BOM specifies and the only board that can run the optional
-on-device language model, but the firmware needs just seven PWM outputs and an
-I²C pair, so a classic ESP32 runs it with a smaller learning store
-(224 associations rather than 384). Never flashed to a board.
+**Firmware:** type-checks against the Arduino-ESP32 3.x and ESP-SR APIs, and its
+`main.cpp` runs on a PC against fake hardware through 18 scenarios. It has
+**not** been compiled with the ESP32 toolchain since the on-robot brain was
+added on 4 December 2026 (the build machine could not download it), and it has
+never been flashed. Run `pio run` first and expect to fix small things. It needs
+an ESP32-S3 with PSRAM; the classic ESP32 is no longer supported.
 
 **Does not work:** it cannot get up off the floor, and **longer flippers do not
 fix it**: six controller architectures, five flipper lengths, ~5,500 simulated
@@ -195,20 +207,26 @@ automatically after one attempt.
 **Untested, honestly:** walking on a real floor; the carpet results (the contact
 model is not trustworthy enough to believe them).
 
-**Not connected yet (PLANNED):**
+**Hearing, voice and learning, on the robot, tested on a PC:**
+`firmware/test_host/run_all.sh`. The robot's C++ listeners match the Python
+reference exactly on synthetic audio (music start/stop and tempo, utterance
+boundaries, laughter, beak), and voice files decode bit-identically. In a
+simulated household it picks each command's favourite response 65% of the time
+by week 5 (chance is 24%), and follows a change of taste to 34% by week 3. Taught
+synthetic words are recognised 81% of the time, never as the wrong word, and 0
+of 60 untaught words are accepted. Music is found at 33 of 36 tempos from 85 to
+172 bpm in about 4.5 s, with no false starts in 14 minutes of speech and
+laughter; 165 bpm is the one tempo it gets wrong.
 
-- *Listening and speaking aloud.* Today you type to it. `brain/run.py` has the
-  hooks, but no speech recogniser or text to speech is wired in, so the beak
-  follows syllables estimated from the reply text rather than real audio.
-- *Dancing to whatever is playing.* The beat tracker (`brain/music.py`) locks
-  on to a synthetic 120 bpm click track, but nothing feeds it microphone audio
-  yet. `/music` in the console fakes the event.
-- *Learning in conversation.* `brain/run.py` does not yet attach the learned
-  memory, so the conversation loop neither teaches nor recalls; the 55% figure
-  comes from `brain/test_learning.py` alone. The scoring that rewards a laugh
-  or a pat exists on the host and in the firmware, but the laughter and pat
-  detectors are not written.
-- *The optional on-device language model* is specified but not built.
+**Not proven yet:**
+
+- *Any of it on the real board, mic and speaker.* Synthetic speech, laughter and
+  words have the properties the detectors key on, but the thresholds will need
+  checking in a real room.
+- *The speech recogniser with these phrases.* ESP-SR MultiNet is Espressif's,
+  used as shipped; how well it hears "Pingu" in your accent is untested.
+- *Pat and tickle sensing.* `PAT_G` in `main.cpp` needs a few minutes on the bench.
+- *Open conversation* is not possible on an ESP32-S3 and is not attempted.
 
 ---
 
@@ -251,6 +269,12 @@ first:
   the robot tunes itself on whatever surface it is actually standing on.
 - **Self-righting, properly.** This needs a different body: wider feet with a
   lower centre of mass, or a flipper strong enough to push. Not a patch.
+- **"Hey Pingu" as a real wake word.** Today the name works because every
+  phrase starts with it. A trained microWakeWord model (runs on the S3) would
+  let it hear its name on its own, then listen for anything.
+- **Conversation, still without a PC:** a small Linux board in the body running
+  a ~1B language model, Whisper and Piper, with the ESP32 kept for motion. A
+  version 2: it needs CAD rework, about 45 g and 5 W.
 
 ---
 

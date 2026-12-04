@@ -441,16 +441,19 @@ missing, so **every fingerprint differed**.
 
 ## 7. What runs where
 
+Everything, on the robot (December 2026). The section above describes the
+earlier PC-linked memory; the robot now learns by itself, and
+[ONDEVICE_AI.md](ONDEVICE_AI.md) has the full design and the measurements.
+
 ```
-ESP32-S3                              Host
---------                              ----
-servo loop            100 Hz          speech → text
-balance PD            100 Hz          the LLM
-fall detect/recover   100 Hz          text → speech
-learned memory        instant
-wake word
+ESP32-S3 core 1                        ESP32-S3 core 0
+---------------                        ---------------
+servo loop            100 Hz           speech recognition ("Pingu, ...")
+balance PD            100 Hz           music, tempo and beat
+fall detect/recover   100 Hz           laughter, taught words (MFCC + DTW)
+pat / tickle sensing  100 Hz           voice: lines from flash, squawks, beak
+choosing responses, learning from reactions
 ```
 
-The split is the design. **If the host dies, the penguin still stands, balances,
-and gets itself off the floor.** It just stops talking. Nothing that has to happen
-in milliseconds depends on a network.
+The split is still the design: nothing that has to happen in milliseconds waits
+on listening, speaking or learning.

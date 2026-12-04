@@ -104,45 +104,40 @@ servos unpowered. If it leans, check the horn angles before going further.
                                 └─ ESP32 VIN
 ```
 
-**Two boards are supported**, and their GPIO maps are not interchangeable. The
-firmware picks the right set automatically from the build target, so wire to the
-column that matches the board in your hand.
+**The board must be an ESP32-S3 with PSRAM** (N8R8 in the BOM, N16R8 if you want
+room for more voice lines). Speech recognition runs on the robot and ESP-SR does
+not support the classic ESP32. Every pin is in `firmware/penguin/src/pins.h`:
 
-| Signal | ESP32-S3 (`esp32-s3-devkitc-1`) | Classic ESP32 (`esp32dev`) |
-|---|---|---|
-| hip_R / hip_L | 4 / 5 | 13 / 14 |
-| ankle_R / ankle_L | 6 / 7 | 25 / 26 |
-| flipper_R / flipper_L | 15 / 16 | 27 / 32 |
-| beak | 17 | 33 |
-| MPU6050 SDA / SCL | 8 / 9 | 21 / 22 |
-| I²S mic BCLK / WS / DATA | 10 / 11 / 12 | 16 / 17 / 34 |
-| I²S amp BCLK / LRC / DIN | 13 / 14 / 18 | 18 / 19 / 23 |
+| Signal | ESP32-S3 GPIO |
+|---|---|
+| hip_R / hip_L | 4 / 5 |
+| ankle_R / ankle_L | 6 / 7 |
+| flipper_R / flipper_L | 15 / 16 |
+| beak | 17 |
+| MPU6050 SDA / SCL | 8 / 9 |
+| INMP441 mic SCK / WS / SD | 41 / 42 / 2 (tie its L/R pin to GND) |
+| MAX98357A amp BCLK / LRC / DIN | 39 / 40 / 38 |
 
-Build for whichever you have:
+All of these are in the S3's safe set (1 to 18, 21, 38 to 42, 47, 48): GPIO 22 to
+25 do not exist, 26 to 37 are the flash and octal PSRAM, 19/20 are USB and 43/44
+are UART0. None is a strapping pin.
+
+### Software, first flash
+
+In this order, from `firmware/penguin/`:
 
 ```bash
-pio run -e esp32dev -t upload              # classic ESP32 DevKitC
-pio run -e esp32-s3-devkitc-1 -t upload    # the board in the BOM
+python ../intents.py                   # commands and responses -> include/intents.h
+python ../export_motions.py            # motions from the simulation -> include/motions.h
+python ../../tools/build_voice.py      # voice lines with Piper -> data/voice/ (needs pip install piper-tts)
+pio run -e s3-n8r8 -t upload           # the firmware (s3-n16r8 for a 16 MB board)
+pio run -e s3-n8r8 -t uploadfs         # the voice bank
+python ../../tools/flash_models.py     # the speech models, once (pip install esptool)
+pio device monitor                     # watch it: [heard], [learn], [move], [music]
 ```
 
-> **Why the S3 is specified, and when a classic ESP32 is fine.** The firmware
-> needs seven PWM outputs and one I²C pair. It allocates nothing from PSRAM, so
-> a classic ESP32 DevKitC runs it unchanged and the pin map above handles the
-> difference. The S3's 8 MB PSRAM buys exactly one thing: the optional tier-2
-> on-device language model in [ONDEVICE_AI.md](ONDEVICE_AI.md), which is
-> specified but not built. Build that and you need the S3.
->
-> On an **S3**, GPIO 22–25 do not exist at all and 26–37 are the SPI flash and
-> octal PSRAM; safe pins are 1–18, 21, 38–42, 47, 48 (19/20 are native USB,
-> 43/44 are UART0). On a **classic**, 6–11 are the SPI flash and 34–39 are
-> input-only — which is why the mic's DATA line, an input, can sit on 34 and
-> free a real GPIO. The classic servo pins above avoid every strapping pin
-> (0, 2, 4, 5, 12, 15).
-
-> **The I²S rows are for wiring only.** There is no I²S code in the firmware
-> yet — the host owns speech, the LLM and text-to-speech, and the on-robot
-> audio path is not implemented. Wire the mic and amp to these pins so the
-> hardware is ready, but do not expect sound on first power-on.
+Then say "Pingu, hello". Without the models it cannot hear; without the voice
+bank it still moves and squawks but says no lines.
 
 **Give the servos their own ground path back to the buck**, not through the
 ESP32's ground pin. Seven MG90S starting together will brown out a dev board that

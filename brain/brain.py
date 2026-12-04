@@ -56,7 +56,13 @@ def _partial_say(buf):
 class PenguinBrain:
     def __init__(self, client=None, model=MODEL, on_speech=None, on_action=None,
                  memory=None, offline_ok=True):
-        self.client = client or anthropic.Anthropic()
+        if client is None:
+            try:
+                client = anthropic.Anthropic()
+            except Exception as e:            # no API key: run on memory alone
+                print("[brain] no cloud (%s); answering from memory only" % e)
+        self.client = client
+        self.last_error = None
         self.model = model
         self.messages = []
         self.on_speech = on_speech      # called with each new chunk of words
@@ -82,6 +88,11 @@ class PenguinBrain:
         self.last_source = "memory"
         self.last_latency = {"first_word_s": 0.0, "total_s": 0.0, "similarity": sim}
         self._last_assoc = assoc
+        # Keep the cloud's view of the conversation complete, so a follow-up
+        # that does go to the cloud knows what the penguin just said.
+        self.messages.append({"role": "user", "content": heard})
+        self.messages.append({"role": "assistant", "content": action["say"]})
+        self._trim_history()
         if self.on_speech:
             self.on_speech(action["say"])
         if self.on_action:
@@ -136,9 +147,65 @@ class PenguinBrain:
 
         note = self._context_line(tags)
         content = heard if not note else "%s\n\n[%s]" % (heard, note)
+        history_len = len(self.messages)
         self.messages.append({"role": "user", "content": content})
-        self.messages[:] = self.messages[-MAX_TURNS:]
+        self._trim_history()
 
+        try:
+            return self._respond_cloud(heard, tags, timeout)
+        except Exception as e:                    # no network, no key, API down
+            # Put the history back exactly as it was: a dangling user turn would
+            # make the next cloud request invalid once the network returns.
+            del self.messages[history_len:]
+            self.last_error = "%s: %s" % (type(e).__name__, e)
+            return self._respond_offline(heard)
+
+    def _trim_history(self):
+        """Keep the last MAX_TURNS messages without orphaning a tool_result.
+
+        A tool_result must follow the assistant turn that holds its tool_use, so
+        the cut can only land on a plain-text user turn.
+        """
+        if len(self.messages) <= MAX_TURNS:
+            return
+        cut = len(self.messages) - MAX_TURNS
+        while cut < len(self.messages):
+            m = self.messages[cut]
+            if m["role"] == "user" and isinstance(m["content"], str):
+                break
+            cut += 1
+        del self.messages[:cut]
+
+    def _respond_offline(self, heard):
+        """The cloud is unreachable. Answer from memory at a lower bar, or shrug.
+
+        Online, memory only answers when it is confident, because the cloud is
+        there to do better. Offline there is nothing better, so any match above
+        the match threshold is worth saying.
+        """
+        self.last_source = "offline"
+        self.last_latency = {"first_word_s": 0.0, "total_s": 0.0}
+        self._last_assoc = None
+        action = None
+        if self.memory:
+            assoc, sim, _ = self.memory.recall(heard)
+            if assoc is not None:
+                self._last_assoc = assoc
+                self.last_latency["similarity"] = sim
+                action = validate({"say": assoc.say, "emote": assoc.emote,
+                                   "trick": assoc.trick or None})
+        if action is None:
+            action = validate({"say": "My head's gone fuzzy. Try me again in a bit.",
+                               "emote": "confused"})
+        if self.on_speech:
+            self.on_speech(action["say"])
+        if self.on_action:
+            self.on_action(action)
+        return action
+
+    def _respond_cloud(self, heard, tags, timeout):
+        if self.client is None:
+            raise RuntimeError("no Anthropic client (ANTHROPIC_API_KEY not set)")
         t0 = time.time()
         spoken = ""
         buf = ""
@@ -179,6 +246,7 @@ class PenguinBrain:
             action = {"say": "I'd rather not.", "emote": "confused",
                       "trick": None, "move": None, "dance": None}
             self.messages.append({"role": "assistant", "content": msg.content})
+            self.last_source, self._last_assoc = "cloud", None
             if self.on_action:
                 self.on_action(action)
             return action

@@ -1,0 +1,7 @@
+# ESP32-S3 N16R8. Same layout as 8MB with an 8 MB voice and learning volume.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+factory,  app,  factory, 0x10000,  0x400000
+spiffs,   data, spiffs,  0x410000, 0x800000
+model,    data, spiffs,  0xC10000, 0x3E0000
+coredump, data, coredump,0xFF0000, 0x10000
