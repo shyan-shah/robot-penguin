@@ -10,10 +10,11 @@ robot.
 
 ## What it is
 
-A 23 cm 3D-printed desk penguin. In simulation it waddles, plays 30 gestures and
-dances to a beat. On the host PC it holds a conversation through an LLM and
-moves its beak in time with the reply, and a small learned memory lets it answer
-familiar phrases without the internet (measured in a simulated household).
+A 23 cm 3D-printed desk penguin. In simulation it waddles, plays 27 gestures
+and does 3 beat-locked dances. On the host PC it holds a conversation through an
+LLM and generates beak timing for each reply. A small learned memory answers
+familiar phrases without the internet; it is tested on its own in a simulated
+household and is not yet attached to the conversation loop (PLANNED).
 You talk to it by typing for now. Listening and speaking aloud, and dancing to
 music it hears, are PLANNED (see [Where it stands](#where-it-stands)).
 
@@ -202,9 +203,11 @@ model is not trustworthy enough to believe them).
 - *Dancing to whatever is playing.* The beat tracker (`brain/music.py`) locks
   on to a synthetic 120 bpm click track, but nothing feeds it microphone audio
   yet. `/music` in the console fakes the event.
-- *Learning from reactions.* The scoring that rewards a laugh or a pat exists
-  on the host and in the firmware, but the laughter and pat detectors are not
-  written, and `brain/run.py` does not yet attach the learned memory.
+- *Learning in conversation.* `brain/run.py` does not yet attach the learned
+  memory, so the conversation loop neither teaches nor recalls; the 55% figure
+  comes from `brain/test_learning.py` alone. The scoring that rewards a laugh
+  or a pat exists on the host and in the firmware, but the laughter and pat
+  detectors are not written.
 - *The optional on-device language model* is specified but not built.
 
 ---
